@@ -1,0 +1,19 @@
+# Secrets
+.env
+credentials.json
+
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.Python
+
+# Database
+vacancies.db
+
+# Pyrogram sessions
+*.session
+
+# macOS
+.DS_Store
