@@ -12,18 +12,40 @@ ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 
 # Google Sheets
 GOOGLE_CREDENTIALS_FILE = os.getenv("GOOGLE_CREDENTIALS_FILE", "credentials.json")
-SPREADSHEET_ID = os.getenv("SPREADSHEET_ID", "1PtBVLEte3Q3wUWVlqfYpa4zueEF2z3gyVR_YvFaQoCU")
-SHEET_VACANCIES = "Вакансии"
+SPREADSHEET_ID = os.getenv("SPREADSHEET_ID", "")  # задаётся в .env
+SHEET_VACANCIES = "Вакансии "   # trailing space — existing tab
 SHEET_ANALYTICS = "Аналитика"
+VACANCIES_DATA_START_ROW = 7    # rows 1-6 are filters + header in Вакансии tab
 
 # hh.ru search
 HH_AREA = 113  # Russia
+# Без Python-разработки: интеграция / внедрение ИИ / AI-автоматизация / no-code / prompt / нейросети
 HH_SEARCH_QUERIES = [
-    "AI Product Manager",
-    "Junior Product Manager ML",
-    "Product Manager e-commerce удалённо",
-    "Junior PM AI удалённо",
-    "Product Owner AI",
+    "AI интегратор",
+    "внедрение AI",
+    "внедрение искусственного интеллекта",
+    "AI автоматизация",
+    "AI automation",
+    "AI ассистент",
+    "AI специалист",
+    "ИИ специалист",
+    "специалист по ИИ",
+    "специалист по нейросетям",
+    "нейросети",
+    "работа с нейросетями",
+    "генеративный ИИ",
+    "prompt engineer",
+    "промпт инженер",
+    "no-code AI",
+    "AI менеджер",
+]
+
+LINKEDIN_QUERIES = [
+    "AI integration",
+    "AI automation",
+    "prompt engineer",
+    "AI specialist",
+    "no-code AI",
 ]
 
 # Telegram channels to scrape (public, via t.me/s/)
@@ -40,31 +62,33 @@ TG_CHANNELS = [
     "product_vacancies",
     "pmjobs",
     "job_for_pm",
+    "Kondrrrashov_Career",
 ]
 
 # How fresh to consider a vacancy (days)
 MAX_VACANCY_AGE_DAYS = 30
 
-# Your resume — used by Claude to score match %
-RESUME = """
-Ренат Тазиев — AI Product Manager
+# Резюме кандидата — используется Claude для оценки соответствия вакансий.
+# Реальное резюме хранится локально в resume.txt (в .gitignore), в публичный код не попадает.
+def _load_resume() -> str:
+    path = os.path.join(os.path.dirname(__file__), "resume.txt")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    return os.getenv("RESUME", "") or _EXAMPLE_RESUME
 
-Опыт:
-- Разработал торгового бота на Python с LLM fine-tuning для автоматизации торговли на Wildberries/Ozon
-- Аналитика данных маркетплейсов, работа с e-commerce метриками (конверсия, GMV, unit-экономика)
-- Обучение LLM моделей, работа с промптами и AI-пайплайнами
 
-Навыки:
-- Product: Roadmap, CustDev, A/B тесты, метрики продукта, приоритизация (RICE, ICE)
-- Tech: Python, LLM fine-tuning, SQL, API интеграции
-- Tools: Jira, Confluence, Miro, Figma (базово)
-- Домены: E-commerce (Wildberries/Ozon), AI/ML продукты, автоматизация
+_EXAMPLE_RESUME = """
+Имя Фамилия — AI Engineer
+Город · удалённо
 
-Образование:
-- Курс Product Manager, Skillbox
+О СЕБЕ
+Разработчик AI-приложений: интеграция LLM (GPT/Claude) через API, AI-агенты,
+автоматизация бизнес-процессов на Python.
+(Это пример. Замените на своё резюме: положите текст в файл resume.txt рядом с config.py.)
 
-Цель:
-- Позиция Junior/Middle AI Product Manager или PM в e-commerce/tech
-- Формат: удалённо или гибрид
-- Локация: Россия
+НАВЫКИ
+Python, GPT/LLM API, промпт-инжиниринг, REST API, интеграции, RAG (базово), деплой.
 """
+
+RESUME = _load_resume()

@@ -1,37 +1,51 @@
 import httpx
-from datetime import datetime, timedelta
+import re
+from bs4 import BeautifulSoup
 from typing import List, Dict
 import config
 
-HH_API = "https://api.hh.ru/vacancies"
-HEADERS = {"User-Agent": "JobSearchAgent/1.0 (job-search-bot@example.com)"}
+HH_SEARCH = "https://hh.ru/search/vacancy"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept-Language": "ru-RU,ru;q=0.9",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+}
 
 
-def fetch_hh_vacancies() -> List[Dict]:
+def fetch_hh_vacancies(
+    extra_queries: list = None,
+    salary_from: int = None,
+    salary_only: bool = False,
+) -> List[Dict]:
     results = []
-    date_from = (datetime.now() - timedelta(days=config.MAX_VACANCY_AGE_DAYS)).strftime(
-        "%Y-%m-%dT00:00:00"
-    )
+    # If custom keywords set — use ONLY them, not default PM queries
+    if extra_queries:
+        queries = extra_queries
+    else:
+        queries = list(config.HH_SEARCH_QUERIES)
 
-    for query in config.HH_SEARCH_QUERIES:
+    for query in queries:
         params = {
             "text": query,
             "area": config.HH_AREA,
-            "date_from": date_from,
-            "per_page": 20,
             "order_by": "publication_time",
-            "only_with_salary": False,
+            "search_field": "name",
+            "per_page": 20,
         }
+        if salary_from:
+            params["salary"] = salary_from
+        if salary_only:
+            params["only_with_salary"] = "true"
         try:
-            resp = httpx.get(HH_API, params=params, headers=HEADERS, timeout=15)
+            resp = httpx.get(HH_SEARCH, params=params, headers=HEADERS, timeout=15, follow_redirects=True)
             resp.raise_for_status()
-            items = resp.json().get("items", [])
-            for item in items:
-                results.append(_parse_item(item))
+            items = _parse_page(resp.text)
+            results.extend(items)
+            print(f"[hh.ru] '{query}': {len(items)} вакансий")
         except Exception as e:
-            print(f"[hh.ru] Error for query '{query}': {e}")
+            print(f"[hh.ru] Ошибка для '{query}': {e}")
 
-    # Deduplicate by vacancy ID
+    # Дедупликация по ID
     seen = set()
     unique = []
     for v in results:
@@ -39,38 +53,68 @@ def fetch_hh_vacancies() -> List[Dict]:
             seen.add(v["source_id"])
             unique.append(v)
 
-    print(f"[hh.ru] Found {len(unique)} unique vacancies")
+    print(f"[hh.ru] Итого уникальных: {len(unique)}")
     return unique
 
 
-def _parse_item(item: dict) -> dict:
-    salary = item.get("salary")
-    salary_str = ""
-    if salary:
-        lo = salary.get("from") or ""
-        hi = salary.get("to") or ""
-        curr = salary.get("currency", "RUB")
-        if lo and hi:
-            salary_str = f"{lo}–{hi} {curr}"
-        elif lo:
-            salary_str = f"от {lo} {curr}"
-        elif hi:
-            salary_str = f"до {hi} {curr}"
+def _parse_page(html: str) -> List[Dict]:
+    soup = BeautifulSoup(html, "html.parser")
+    vacancies = []
 
-    schedule = item.get("schedule", {}).get("name", "")
-    area = item.get("area", {}).get("name", "Россия")
-    employer = item.get("employer", {}).get("name", "")
-    published = item.get("published_at", "")[:10]
+    # hh.ru использует data-qa атрибуты
+    cards = soup.select("[data-qa='vacancy-serp__vacancy']")
+    if not cards:
+        # Fallback: ищем по классу
+        cards = soup.select(".vacancy-serp-item")
 
-    return {
-        "source_id": f"hh_{item['id']}",
-        "title": item.get("name", ""),
-        "company": employer,
-        "url": item.get("alternate_url", ""),
-        "salary": salary_str,
-        "location": area,
-        "schedule": schedule,
-        "published": published,
-        "source": "hh.ru",
-        "raw_text": f"{item.get('name', '')} | {employer} | {item.get('snippet', {}).get('requirement', '')} {item.get('snippet', {}).get('responsibility', '')}",
-    }
+    for card in cards:
+        try:
+            # Название и ссылка
+            title_el = card.select_one("[data-qa='serp-item__title']") or card.select_one("a.bloko-link")
+            if not title_el:
+                continue
+            title = title_el.get_text(strip=True)
+            url = title_el.get("href", "")
+            if url and not url.startswith("http"):
+                url = "https://hh.ru" + url
+
+            # ID вакансии из URL
+            vac_id = re.search(r"/vacancy/(\d+)", url)
+            vac_id = vac_id.group(1) if vac_id else url[-10:]
+
+            # Компания
+            company_el = card.select_one("[data-qa='vacancy-serp__vacancy-employer']") or card.select_one(".vacancy-serp-item__meta-info-company")
+            company = company_el.get_text(strip=True) if company_el else ""
+
+            # Зарплата
+            salary_el = card.select_one("[data-qa='vacancy-serp__vacancy-compensation']")
+            salary = salary_el.get_text(strip=True) if salary_el else ""
+
+            # Локация
+            location_el = card.select_one("[data-qa='vacancy-serp__vacancy-address']")
+            location = location_el.get_text(strip=True) if location_el else "Россия"
+
+            # Формат (удалёнка и т.д.)
+            schedule_el = card.select_one("[data-qa='vacancy-label-remote-work-schedule']")
+            schedule = schedule_el.get_text(strip=True) if schedule_el else ""
+
+            # Сниппет для AI
+            snippet_els = card.select("[data-qa='vacancy-serp__vacancy_snippet_responsibility'], [data-qa='vacancy-serp__vacancy_snippet_requirement']")
+            snippet = " ".join(el.get_text(" ", strip=True) for el in snippet_els)
+
+            vacancies.append({
+                "source_id": f"hh_{vac_id}",
+                "title": title,
+                "company": company,
+                "url": url.split("?")[0],  # убираем UTM
+                "salary": salary,
+                "location": location,
+                "schedule": schedule,
+                "published": "",
+                "source": "hh.ru",
+                "raw_text": f"{title} | {company} | {snippet}",
+            })
+        except Exception:
+            continue
+
+    return vacancies

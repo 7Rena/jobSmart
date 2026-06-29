@@ -9,11 +9,21 @@ __pycache__/
 *.pyo
 .Python
 
-# Database
+# Databases
+*.db
 vacancies.db
+user_data.db
+
+# Logs / runtime
+*.log
+*.pid
 
 # Pyrogram sessions
 *.session
+
+# Personal data (НЕ публиковать)
+resume.txt
+presentation.html
 
 # macOS
 .DS_Store
